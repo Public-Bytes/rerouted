@@ -84,6 +84,7 @@ function demoUsage(period = "24h") {
         status: 200,
         prompt_tokens: 1240,
         completion_tokens: 386,
+        cache_read_tokens: 1024,
       },
       {
         at: now - 8 * 60_000,
@@ -92,6 +93,8 @@ function demoUsage(period = "24h") {
         status: 200,
         prompt_tokens: 812,
         completion_tokens: 221,
+        cached_tokens: 128,
+        logical_input_tokens: 940,
       },
       {
         at: now - 21 * 60_000,
@@ -573,6 +576,18 @@ app.whenReady().then(async () => {
           const tokens = metrics.find((metric) => metric.querySelector(".metric-label")?.textContent.trim() === "Tokens");
           const value = tokens?.querySelector(".metric-value")?.textContent.trim();
           if (value !== "2.1B") throw new Error("Unexpected activity token format: " + value);
+          const cached = metrics.find((metric) => metric.querySelector(".metric-label")?.textContent.trim() === "Cached");
+          if (cached?.querySelector(".metric-value")?.textContent.trim() !== "483.6k") {
+            throw new Error("Activity cached total did not render");
+          }
+          const requests = [...document.querySelectorAll(".event-row .event-meta")];
+          const cachedCounts = requests.map((request) => request.textContent.split("Cached").at(-1).trim());
+          if (JSON.stringify(cachedCounts) !== JSON.stringify(["1,024", "128", "0"])) {
+            throw new Error("Unexpected activity cached counts: " + cachedCounts.join(", "));
+          }
+          if (!requests[1].textContent.includes("1,161 tokens")) {
+            throw new Error("Activity request total omitted cached tokens from a Claude request");
+          }
           return true;
         })()
       `);

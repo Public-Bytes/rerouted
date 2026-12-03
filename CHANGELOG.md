@@ -9,6 +9,16 @@ Release tags use the form `vX.Y.Z` and match `package.json`. GitHub Releases car
 
 ## [Unreleased]
 
+## [0.5.17] - 2026-12-03
+
+### Added
+
+- Activity shows cached input tokens in the selected period and beside each recent request.
+
+### Fixed
+
+- The token mix counts cached input separately from uncached input, and Activity totals include both.
+
 ## [0.5.16] - 2026-12-03
 
 ### Fixed

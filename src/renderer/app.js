@@ -1003,20 +1003,35 @@ function fmtReset(at) {
   return `Resets in ${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
+function cachedInputTokens(usage) {
+  return Number(usage?.cache_read_tokens ?? usage?.cached_tokens) || 0;
+}
+
+function activityTotalTokens(usage) {
+  if (usage.logical_input_tokens == null && usage.total_tokens != null) {
+    return Number(usage.total_tokens) || 0;
+  }
+  const input = Number(usage.logical_input_tokens ?? usage.prompt_tokens) || 0;
+  const output = Number(usage.completion_tokens) || 0;
+  return input + output;
+}
+
 function tokenMeter(usage) {
-  const pin = Number(usage?.prompt_tokens) || 0;
+  const pc = cachedInputTokens(usage);
+  const pin = Number(
+    usage?.uncached_input_tokens ?? Math.max(0, (Number(usage?.prompt_tokens) || 0) - pc)
+  ) || 0;
   const pout = Number(usage?.completion_tokens) || 0;
-  const pc = Number(usage?.cached_tokens) || 0;
   const sum = pin + pout + pc || 1;
   const w = (n) => Math.max(0, Math.round((n / sum) * 1000) / 10);
   return `
-    <div class="meter" title="Input / output / cached token mix">
+    <div class="meter" title="Uncached input, output, and cached input tokens">
       <i class="in" style="width:${w(pin)}%"></i>
       <i class="out" style="width:${w(pout)}%"></i>
       <i class="cache" style="width:${w(pc)}%"></i>
     </div>
     <div class="meter-legend">
-      <span class="in">In ${fmtNum(pin)}</span>
+      <span class="in">Uncached ${fmtNum(pin)}</span>
       <span class="out">Out ${fmtNum(pout)}</span>
       <span class="cache">Cached ${fmtNum(pc)}</span>
     </div>`;
@@ -2255,6 +2270,7 @@ async function renderStats() {
   const errRate =
     usage.requests > 0 ? Math.round(((usage.errors || 0) / usage.requests) * 100) : 0;
   const successRate = Math.max(0, 100 - errRate);
+  const totalTokens = activityTotalTokens(usage);
   view.innerHTML = `
     ${pageHeader("Telemetry", "Activity", "Understand route volume, token mix, failures, and which accounts are carrying traffic.")}
     ${activitySubnav("stats")}
@@ -2269,9 +2285,10 @@ async function renderStats() {
     <div class="metric-ribbon">
       <div class="metric"><div class="metric-value">${fmtNum(usage.requests)}</div><div class="metric-label">Requests</div></div>
       <div class="metric"><div class="metric-value">${successRate}%</div><div class="metric-label">Success</div></div>
-      <div class="metric"><div class="metric-value">${fmtNum(usage.total_tokens)}</div><div class="metric-label">Tokens</div></div>
+      <div class="metric"><div class="metric-value">${fmtNum(totalTokens)}</div><div class="metric-label">Tokens</div></div>
+      <div class="metric"><div class="metric-value">${fmtNum(cachedInputTokens(usage))}</div><div class="metric-label">Cached</div></div>
     </div>
-    ${sectionHeader("Token mix", `${fmtNum(usage.total_tokens)} total`)}
+    ${sectionHeader("Token mix", `${fmtNum(totalTokens)} total`)}
     <div class="surface">
       ${tokenMeter(usage)}
     </div>
@@ -2283,7 +2300,7 @@ async function renderStats() {
               .slice(0, 12)
               .map((m) => {
                 const pct = Math.round(((m.requests || 0) / maxModelReq) * 100);
-                const tok = (m.prompt_tokens || 0) + (m.completion_tokens || 0);
+                const tok = activityTotalTokens(m);
                 return `<div class="rank-row">
                   <div class="row-title ellip">${esc(friendlyRoute(m.model))}</div>
                   <div class="mono">${fmtNum(m.requests)} · ${fmtNum(tok)}t</div>
@@ -2302,7 +2319,7 @@ async function renderStats() {
               .slice(0, 12)
               .map((p) => {
                 const pct = Math.round(((p.requests || 0) / maxProvReq) * 100);
-                const tok = (p.prompt_tokens || 0) + (p.completion_tokens || 0);
+                const tok = activityTotalTokens(p);
                 return `<div class="rank-row">
                   <div class="row-title ellip">${esc(p.provider)}</div>
                   <div class="mono">${fmtNum(p.requests)} · ${fmtNum(tok)}t</div>
@@ -2321,7 +2338,15 @@ async function renderStats() {
               .slice(0, 20)
               .map((r) => {
                 const via = r.providerName || r.providerType || "";
-                return `<div class="event-row"><span class="event-dot ${Number(r.status) >= 400 ? "error" : "route"}"></span><div class="event-main"><div class="event-title">${esc(friendlyRoute(r.model))}</div><div class="event-meta">${esc(via)} · ${fmtNum((r.prompt_tokens || 0) + (r.completion_tokens || 0))} tokens</div></div><div class="event-time">${esc(fmtTime(r.at))}</div></div>`;
+                const tokens = activityTotalTokens(r);
+                return `<div class="event-row">
+                  <span class="event-dot ${Number(r.status) >= 400 ? "error" : "route"}"></span>
+                  <div class="event-main">
+                    <div class="event-title">${esc(friendlyRoute(r.model))}</div>
+                    <div class="event-meta">${esc(via || "Local route")} · ${fmtNum(tokens)} tokens · Cached&nbsp;${fmtNum(cachedInputTokens(r))}</div>
+                  </div>
+                  <div class="event-time">${esc(fmtTime(r.at))}</div>
+                </div>`;
               })
               .join("")
           : `<div class="empty">Waiting for requests…</div>`
