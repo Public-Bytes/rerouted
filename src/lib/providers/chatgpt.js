@@ -1,9 +1,11 @@
 "use strict";
 
+const { createHash } = require("node:crypto");
 const { OAUTH } = require("../constants");
 const { identityFromTokens } = require("../oauth-identity");
 const { openaiChunk, formatSseData, SSE_DONE, createSseParser } = require("../sse");
 const { applyResponsesEffort } = require("./effort");
+const { RESPONSES_DEVELOPER_MESSAGE } = require("../responses-api");
 const { textFromOpenAiContent, toResponsesContent } = require("./content");
 
 const cfg = OAUTH.chatgpt;
@@ -134,7 +136,8 @@ function toResponsesInput(messages, model, reasoningScope) {
 
   for (const message of messages || []) {
     if (!message || typeof message !== "object") continue;
-    if (message.role === "system") {
+    const inputRole = message[RESPONSES_DEVELOPER_MESSAGE] ? "developer" : message.role;
+    if (inputRole === "system") {
       const cacheScope = message.extra_content?.openai?.cache_scope;
       const text = textFromOpenAiContent(message.content);
       if (cacheScope === "dynamic_context") {
@@ -167,12 +170,7 @@ function toResponsesInput(messages, model, reasoningScope) {
       continue;
     }
 
-    const role =
-      message.role === "assistant"
-        ? "assistant"
-        : message.role === "developer"
-          ? "developer"
-          : "user";
+    const role = inputRole === "assistant" || inputRole === "developer" ? inputRole : "user";
     const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
     const hasContent =
       message.content != null &&
@@ -670,6 +668,20 @@ async function chat(provider, { model, body, stream, signal, fetchImpl = fetch, 
     Accept: "text/event-stream",
   };
   if (provider.accountId) headers["chatgpt-account-id"] = provider.accountId;
+  const cacheKey = payload.prompt_cache_key;
+  if (typeof cacheKey === "string" && cacheKey.length) {
+    // The ChatGPT backend routes repeated prefixes using the session header.
+    // Scope the header value to the selected account and model.
+    const hash = createHash("sha256")
+      .update(JSON.stringify([reasoningScope, mid, cacheKey]))
+      .digest();
+    hash[6] = (hash[6] & 0x0f) | 0x80;
+    hash[8] = (hash[8] & 0x3f) | 0x80;
+    const id = hash.subarray(0, 16).toString("hex");
+    const session = `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
+    headers["session-id"] = session;
+    headers["thread-id"] = session;
+  }
 
   async function once(accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;

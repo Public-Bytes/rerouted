@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const chatgpt = require("../src/lib/providers/chatgpt");
 const claude = require("../src/lib/providers/claude");
 const openaiCompat = require("../src/lib/providers/openai-compat");
+const { toChatCompletionsBody } = require("../src/lib/responses-api");
 
 const scoped = (content, cache_scope) => ({
   role: "system",
@@ -37,6 +38,81 @@ describe("provider-selected cache shaping", () => {
       ["developer", "current invocation 42"],
       ["user", "current task"],
     ]);
+  });
+
+  it("keeps Responses developer messages in ChatGPT input in their original order", () => {
+    const model = "gpt-6.2-sol";
+    const body = toChatCompletionsBody({
+      model,
+      instructions: "Current request guidance",
+      input: [
+        { role: "developer", content: "Reusable guidance" },
+        { role: "user", content: "First question" },
+        { role: "assistant", content: "First answer" },
+        { role: "developer", content: "Follow-up guidance" },
+        { role: "user", content: "Second question" },
+      ],
+    });
+
+    const payload = chatgpt.toResponsesBody(body, model, true);
+    assert.equal(payload.instructions, "Current request guidance");
+    assert.deepEqual(payload.input.map((item) => [item.role, item.content[0].text]), [
+      ["developer", "Reusable guidance"],
+      ["user", "First question"],
+      ["assistant", "First answer"],
+      ["developer", "Follow-up guidance"],
+      ["user", "Second question"],
+    ]);
+    assert.deepEqual(JSON.parse(JSON.stringify(body.messages[1])), {
+      role: "system",
+      content: "Reusable guidance",
+    });
+  });
+
+  it("reuses ChatGPT routing headers only for the same account, model, and cache key", async () => {
+    const provider = { id: "test-provider", accountId: "test-account", accessToken: "fixture-token" };
+    const model = "gpt-6.2-sol";
+    const body = {
+      prompt_cache_key: "test cache key ☀",
+      messages: [{ role: "user", content: "First question" }],
+    };
+
+    async function capture(selectedProvider, selectedModel, request) {
+      let sent;
+      await chatgpt.chat(selectedProvider, {
+        model: selectedModel,
+        body: request,
+        fetchImpl: async (_url, options) => {
+          sent = { headers: options.headers, body: JSON.parse(options.body) };
+          return new Response("{}");
+        },
+      });
+      return sent;
+    }
+
+    const first = await capture(provider, model, body);
+    const next = await capture(provider, model, {
+      ...body,
+      messages: [...body.messages, { role: "user", content: "Second question" }],
+    });
+    const session = first.headers["session-id"];
+    assert.match(session, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+    assert.equal(first.headers["thread-id"], session);
+    assert.equal(next.headers["session-id"], session);
+    assert.equal(next.headers["thread-id"], session);
+    assert.equal(first.body.prompt_cache_key, body.prompt_cache_key);
+
+    const otherRequests = [
+      await capture({ ...provider, accountId: "other-account" }, model, body),
+      await capture(provider, "gpt-5.6-sol", body),
+      await capture(provider, model, { ...body, prompt_cache_key: "other cache key" }),
+    ];
+    for (const request of otherRequests) {
+      assert.notEqual(request.headers["session-id"], session);
+    }
+    const unkeyed = await capture(provider, model, { messages: body.messages });
+    assert.equal(unkeyed.headers["session-id"], undefined);
+    assert.equal(unkeyed.headers["thread-id"], undefined);
   });
 
   it("adds Claude base and rolling tool-result breakpoints after Claude is selected", () => {

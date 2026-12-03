@@ -9,6 +9,13 @@ Release tags use the form `vX.Y.Z` and match `package.json`. GitHub Releases car
 
 ## [Unreleased]
 
+## [0.5.16] - 2026-12-03
+
+### Fixed
+
+- ChatGPT routes now reuse the same session and thread identifiers for requests with the same prompt cache key, account, and model.
+- The Responses endpoint preserves developer messages in ChatGPT's message history so models such as GPT-6.2 can cache reusable instructions.
+
 ## [0.5.15] - 2026-09-23
 
 ### Changed
