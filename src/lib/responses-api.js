@@ -3,6 +3,8 @@
 const crypto = require("node:crypto");
 const { createSseParser } = require("./sse");
 
+const RESPONSES_DEVELOPER_MESSAGE = Symbol("responsesDeveloperMessage");
+
 function invalid(message, param) {
   const error = new Error(message);
   error.status = 400;
@@ -192,6 +194,7 @@ function inputMessages(input) {
     }
     messages.push({
       role: item.role === "developer" ? "system" : item.role,
+      ...(item.role === "developer" ? { [RESPONSES_DEVELOPER_MESSAGE]: true } : {}),
       content: Array.isArray(item.content)
         ? item.content.map((part) => part.type === "input_image"
           ? { type: "image_url", image_url: { url: part.image_url || part.file_id, ...(part.detail ? { detail: part.detail } : {}) } }
@@ -481,4 +484,12 @@ function toResponsesError(error) {
   return { error: { message: source.message || "Request failed", type: source.type || "api_error", ...(source.code != null ? { code: source.code } : {}), ...(source.param != null ? { param: source.param } : {}) } };
 }
 
-module.exports = { validateResponsesRequest, toChatCompletionsBody, fromChatCompletion, pipeChatCompletionsSseToResponses, toResponsesError, responseUsage };
+module.exports = {
+  RESPONSES_DEVELOPER_MESSAGE,
+  validateResponsesRequest,
+  toChatCompletionsBody,
+  fromChatCompletion,
+  pipeChatCompletionsSseToResponses,
+  toResponsesError,
+  responseUsage,
+};
