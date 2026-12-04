@@ -10,10 +10,11 @@ const {
   lockedError,
   redactLockedState,
 } = require("./ipc-security");
-const { runProviderModelTest } = require("./model-test");
+const { runProviderModelTest, safeErrorBody } = require("./model-test");
 const { testKeyedProvider } = require("./keyed-provider-test");
 const { KEYED_PRESETS, ONBOARDING_STEPS, DEFAULT_PORT, OAUTH } = require("./constants");
 const { listProviderModels, getAdapter } = require("./providers");
+const xai = require("./providers/xai");
 const {
   customConnectionNameError,
   customModelRouteConflict,
@@ -271,6 +272,13 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
       pasteLen: pasteCode ? String(pasteCode).length : 0,
     });
     const account = await completeOAuth(type, { pasteCode });
+    if (account.type === "xai") {
+      try {
+        account.models = await xai.discoverModels(account);
+      } catch (error) {
+        logger.warn(safeErrorBody(error.message));
+      }
+    }
     store.update((cfg) => {
       if (providerId) {
         const i = cfg.providers.findIndex((p) => p.id === providerId);
@@ -287,6 +295,7 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
             profileName: account.profileName || prev.profileName,
             name: prev.name || account.name,
             enabled: true,
+            ...(account.type === "xai" ? { models: xai.mergeDiscoveredModels(prev.models, account.models) } : {}),
           };
           return;
         }
@@ -562,6 +571,37 @@ handle("app:set-all-models-enabled", async (_e, { providerId, enabled }) => {
     });
   });
   return { ok: updated > 0, updated, enabled: !!enabled };
+});
+
+handle("app:refresh-grok-models", async (_e, { providerId }) => {
+  const provider = store.load().providers.find((item) => item.id === providerId);
+  if (provider?.type !== "xai" || provider.enabled === false || !provider.accessToken) {
+    return { ok: false, error: "Connect and enable a Grok account first." };
+  }
+
+  let expectedAccessToken = provider.accessToken;
+  try {
+    const models = await xai.discoverModels(provider, {
+      onTokenRefresh: async (tokens) => {
+        store.update((cfg) => {
+          const current = cfg.providers.find((item) => item.id === providerId);
+          if (current?.accessToken !== expectedAccessToken) throw new Error("Grok account changed. Try again.");
+          Object.assign(current, tokens);
+          expectedAccessToken = tokens.accessToken;
+        });
+      },
+    });
+    store.update((cfg) => {
+      const current = cfg.providers.find((item) => item.id === providerId);
+      if (current?.accessToken !== expectedAccessToken || current.enabled === false) {
+        throw new Error("Grok account changed. Try again.");
+      }
+      current.models = xai.mergeDiscoveredModels(current.models, models);
+    });
+    return { ok: true, count: models.length };
+  } catch (error) {
+    return { ok: false, error: safeErrorBody(error.message) };
+  }
 });
 
 handle("app:add-model", async (_e, { providerId, modelId }) => {

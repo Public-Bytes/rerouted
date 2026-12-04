@@ -122,13 +122,7 @@ const OAUTH = {
     loopbackPort: 56121,
     callbackPath: "/callback",
     chatUrl: "https://cli-chat-proxy.grok.com/v1/responses",
-    models: [
-      { id: "grok-4.5-high", name: "Grok 4.5 (High)" },
-      { id: "grok-4.5-medium", name: "Grok 4.5 (Medium)" },
-      { id: "grok-4.5-low", name: "Grok 4.5 (Low)" },
-      { id: "grok-4.5", name: "Grok 4.5" },
-      { id: "grok-composer-2.5-fast", name: "Grok Composer 2.5 Fast" },
-    ],
+    models: [],
   },
 };
 

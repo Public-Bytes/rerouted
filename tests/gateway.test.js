@@ -1340,10 +1340,7 @@ describe("requested OAuth model catalogs", () => {
       OAUTH.antigravity.models.map((model) => model.id),
       ["gemini-3-flash-agent", "gemini-pro-agent"]
     );
-    assert.deepEqual(
-      OAUTH.xai.models.map((model) => model.id),
-      ["grok-4.5-high", "grok-4.5-medium", "grok-4.5-low", "grok-4.5", "grok-composer-2.5-fast"]
-    );
+    assert.deepEqual(OAUTH.xai.models, []);
   });
 
   it("adds new catalog models to existing OAuth accounts during migration", () => {

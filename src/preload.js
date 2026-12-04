@@ -34,6 +34,7 @@ const INVOKE_CHANNELS = new Set([
   "app:set-model-enabled",
   "app:set-all-models-enabled",
   "app:add-model",
+  "app:refresh-grok-models",
   "app:remove-model",
   "app:open-external",
   "app:update-check",

@@ -9,6 +9,16 @@ Release tags use the form `vX.Y.Z` and match `package.json`. GitHub Releases car
 
 ## [Unreleased]
 
+## [0.5.18] - 2026-12-04
+
+### Fixed
+
+- Updated the Grok client version so subscription requests and model tests pass the upstream version check.
+
+### Changed
+
+- Grok accounts now load available models and reasoning options from xAI. Use Refresh models to update an existing account while keeping saved models and their enabled settings.
+
 ## [0.5.17] - 2026-12-03
 
 ### Added
