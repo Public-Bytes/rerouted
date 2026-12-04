@@ -80,7 +80,8 @@ describe("xAI OAuth Responses transport", () => {
     assert.equal(request.options.headers.Accept, "text/event-stream");
     assert.equal(request.options.headers["x-xai-token-auth"], "xai-grok-cli");
     assert.equal(request.options.headers["x-grok-client-identifier"], "grok-shell");
-    assert.match(request.options.headers["x-grok-client-version"], /^\d+\.\d+\.\d+$/);
+    assert.equal(request.options.headers["x-grok-client-version"], "1.0.100");
+    assert.match(request.options.headers["User-Agent"], /^grok-shell\/1\.0\.100 /);
     assert.equal(request.payload.model, "grok-4.5");
     assert.equal(request.payload.stream, true);
     assert.equal(request.payload.store, false);
