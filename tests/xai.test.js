@@ -17,6 +17,41 @@ function sseResponse(text = "ok") {
   );
 }
 
+describe("Grok account model discovery", () => {
+  it("uses the subscription catalog and retains saved choices and upstream capabilities", async () => {
+    const { migrate } = require("../src/lib/store");
+    const discovered = await xai.discoverModels({ accessToken: "fixture" }, {
+      fetchImpl: async (url, options) => {
+        assert.equal(url, "https://cli-chat-proxy.grok.com/v1/models");
+        assert.equal(options.headers.Authorization, "Bearer fixture");
+        assert.equal(options.headers["x-xai-token-auth"], "xai-grok-cli");
+        assert.equal(options.headers["x-grok-client-version"], "1.0.100");
+        return Response.json({ data: [
+          { id: "grok-future", name: "Future Grok", api_backend: "responses", supports_reasoning_effort: true,
+            reasoning_effort: "high", reasoning_efforts: [{ value: "xhigh" }, { value: "high" }] },
+          { id: "grok-fast", supports_reasoning_effort: false },
+          { id: "unsupported", api_backend: "other" },
+          null,
+        ] });
+      },
+    });
+    const saved = [
+      { id: "grok-future", name: "Saved", enabled: false },
+      { id: "grok-manual", name: "Manual", enabled: true },
+    ];
+    const { providers: [provider] } = migrate({
+      providers: [{ id: "grok", type: "xai", models: xai.mergeDiscoveredModels(saved, discovered) }],
+    });
+    assert.deepEqual(provider.models.map(({ id, name, enabled }) => ({ id, name, enabled })), [
+      { id: "grok-future", name: "Future Grok", enabled: false },
+      { id: "grok-manual", name: "Manual", enabled: true },
+      { id: "grok-fast", name: "grok-fast", enabled: true },
+    ]);
+    assert.equal(xai.toResponsesBody({ reasoning_effort: "xhigh" }, "grok-future", provider.models[0].grokReasoning).reasoning.effort, "xhigh");
+    assert.equal(xai.toResponsesBody({ reasoning_effort: "high" }, "grok-fast", provider.models[2].grokReasoning).reasoning, undefined);
+  });
+});
+
 describe("xAI OAuth Responses transport", () => {
   it("uses the subscription endpoint, identity headers, and virtual model effort", async () => {
     let request;
@@ -45,7 +80,8 @@ describe("xAI OAuth Responses transport", () => {
     assert.equal(request.options.headers.Accept, "text/event-stream");
     assert.equal(request.options.headers["x-xai-token-auth"], "xai-grok-cli");
     assert.equal(request.options.headers["x-grok-client-identifier"], "grok-shell");
-    assert.match(request.options.headers["x-grok-client-version"], /^\d+\.\d+\.\d+$/);
+    assert.equal(request.options.headers["x-grok-client-version"], "1.0.100");
+    assert.match(request.options.headers["User-Agent"], /^grok-shell\/1\.0\.100 /);
     assert.equal(request.payload.model, "grok-4.5");
     assert.equal(request.payload.stream, true);
     assert.equal(request.payload.store, false);

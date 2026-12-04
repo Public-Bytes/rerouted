@@ -8,11 +8,12 @@ const { textFromOpenAiContent, toResponsesContent } = require("./content");
 const responses = require("./chatgpt");
 
 const cfg = OAUTH.xai;
-const CLIENT_VERSION = "0.2.99";
+const CLIENT_VERSION = "1.0.100";
+const MODELS_URL = new URL("models", cfg.chatUrl).href;
 const VIRTUAL_MODEL = /^grok-4\.5-(high|medium|low)$/;
 
 function resolveModel(model) {
-  const requested = String(model || cfg.models[0].id);
+  const requested = String(model || "");
   const match = requested.match(VIRTUAL_MODEL);
   return {
     requested,
@@ -101,7 +102,7 @@ function toResponsesToolChoice(choice) {
   return name ? { type: "function", name } : undefined;
 }
 
-function toResponsesBody(body = {}, model) {
+function toResponsesBody(body = {}, model, grokReasoning) {
   const resolved = resolveModel(model || body.model);
   const payload = {
     model: resolved.upstream,
@@ -130,10 +131,13 @@ function toResponsesBody(body = {}, model) {
   const maxOutputTokens = body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens;
   if (maxOutputTokens !== undefined) payload.max_output_tokens = maxOutputTokens;
 
-  if (!/grok-composer/i.test(resolved.upstream)) {
+  // Older saved Composer entries predate capability discovery.
+  if (grokReasoning?.supported ?? !/grok-composer/i.test(resolved.upstream)) {
     const explicit = extractEffort(body);
-    const modelEffort = resolved.modelEffort || "high";
-    const effort = normalizeEffort(explicit?.level, modelEffort);
+    const modelEffort = resolved.modelEffort || grokReasoning?.default || "high";
+    const effort = grokReasoning?.efforts?.includes(explicit?.level)
+      ? explicit.level
+      : normalizeEffort(explicit?.level, modelEffort);
     payload.reasoning = {
       effort,
       summary: body.reasoning?.summary || "concise",
@@ -151,17 +155,23 @@ function toResponsesBody(body = {}, model) {
   return payload;
 }
 
+function authHeaders(accessToken) {
+  return {
+    Authorization: `Bearer ${accessToken}`,
+    "User-Agent": `grok-shell/${CLIENT_VERSION} (${process.platform}; ${process.arch === "x64" ? "x86_64" : process.arch})`,
+    "x-xai-token-auth": "xai-grok-cli",
+    "x-grok-client-identifier": "grok-shell",
+    "x-grok-client-version": CLIENT_VERSION,
+  };
+}
+
 function requestHeaders(accessToken, model, body) {
   const sessionId = crypto.randomUUID();
   const userTurns = (body.messages || []).filter((message) => message?.role === "user").length;
   return {
-    Authorization: `Bearer ${accessToken}`,
+    ...authHeaders(accessToken),
     "Content-Type": "application/json",
     Accept: "text/event-stream",
-    "User-Agent": `grok-shell/${CLIENT_VERSION} (darwin; arm64)`,
-    "x-xai-token-auth": "xai-grok-cli",
-    "x-grok-client-identifier": "grok-shell",
-    "x-grok-client-version": CLIENT_VERSION,
     "x-authenticateresponse": "authenticate-response",
     "x-grok-session-id": sessionId,
     "x-grok-conv-id": sessionId,
@@ -171,7 +181,7 @@ function requestHeaders(accessToken, model, body) {
   };
 }
 
-async function refreshToken(provider, { fetchImpl = fetch } = {}) {
+async function refreshToken(provider, { fetchImpl = fetch, signal } = {}) {
   if (!provider.refreshToken) throw new Error("No xAI refresh token");
   const body = new URLSearchParams({
     grant_type: "refresh_token",
@@ -182,6 +192,7 @@ async function refreshToken(provider, { fetchImpl = fetch } = {}) {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
+    signal,
   });
   if (!res.ok) {
     const t = await res.text().catch(() => "");
@@ -202,8 +213,11 @@ async function chat(
   provider,
   { model, body = {}, stream, signal, fetchImpl = fetch, onTokenRefresh } = {}
 ) {
-  const requestedModel = model || body.model || cfg.models[0].id;
-  const payload = toResponsesBody(body, requestedModel);
+  const requestedModel = model || body.model;
+  if (!requestedModel) throw new Error("Select a Grok model first.");
+  const resolved = resolveModel(requestedModel);
+  const modelConfig = provider.models?.find((entry) => entry.id === resolved.upstream);
+  const payload = toResponsesBody(body, requestedModel, modelConfig?.grokReasoning);
 
   async function once(accessToken) {
     return fetchImpl(cfg.chatUrl, {
@@ -216,7 +230,7 @@ async function chat(
 
   let res = await once(provider.accessToken || provider.apiKey);
   if (res.status === 401 && provider.refreshToken) {
-    const tokens = await refreshToken(provider, { fetchImpl });
+    const tokens = await refreshToken(provider, { fetchImpl, signal });
     if (onTokenRefresh) await onTokenRefresh(tokens);
     Object.assign(provider, tokens);
     res = await once(provider.accessToken);
@@ -229,13 +243,60 @@ async function chat(
   };
 }
 
+async function discoverModels(provider, { fetchImpl = fetch, onTokenRefresh } = {}) {
+  const signal = AbortSignal.timeout(15_000);
+  const request = (accessToken) => fetchImpl(MODELS_URL, {
+    headers: { ...authHeaders(accessToken), Accept: "application/json" },
+    redirect: "error",
+    signal,
+  });
+  let response = await request(provider.accessToken);
+  if (response.status === 401 && provider.refreshToken && onTokenRefresh) {
+    await response.body?.cancel();
+    const tokens = await refreshToken(provider, { fetchImpl, signal });
+    await onTokenRefresh(tokens);
+    response = await request(tokens.accessToken);
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Grok model discovery failed (HTTP ${response.status}).`);
+  }
+  const { data } = await response.json();
+  if (!Array.isArray(data)) throw new Error("Grok returned an invalid model list.");
+  return data.flatMap((entry) => {
+    const id = entry?.id || entry?.model;
+    if (typeof id !== "string" || !id.trim() || (entry.api_backend && entry.api_backend !== "responses")) return [];
+    const model = { id, name: typeof entry.name === "string" && entry.name.trim() ? entry.name : id, enabled: true };
+    if (typeof entry.supports_reasoning_effort === "boolean") {
+      model.grokReasoning = {
+        supported: entry.supports_reasoning_effort,
+        default: typeof entry.reasoning_effort === "string" ? entry.reasoning_effort : null,
+        efforts: (Array.isArray(entry.reasoning_efforts) ? entry.reasoning_efforts : [])
+          .map((effort) => effort?.value)
+          .filter((effort) => typeof effort === "string"),
+      };
+    }
+    return [model];
+  });
+}
+
+function mergeDiscoveredModels(saved, discovered) {
+  const models = new Map((saved || []).map((model) => [model.id, model]));
+  for (const model of discovered) {
+    models.set(model.id, { ...model, enabled: models.get(model.id)?.enabled !== false });
+  }
+  return [...models.values()];
+}
+
 function listModels(provider) {
-  return (provider.models || cfg.models).map((m) => ({ ...m }));
+  return provider.models || [];
 }
 
 module.exports = {
   chat,
   listModels,
+  discoverModels,
+  mergeDiscoveredModels,
   refreshToken,
   resolveModel,
   normalizeEffort,

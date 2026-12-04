@@ -223,6 +223,7 @@ function migrate(cfg) {
         id: m.id,
         name: m.name || m.id,
         enabled: m.enabled !== false,
+        ...(family === "xai" && m.grokReasoning ? { grokReasoning: m.grokReasoning } : {}),
       };
     });
     mergeOAuthCatalog(p, { removeRetired: needsRetiredOAuthCleanup });

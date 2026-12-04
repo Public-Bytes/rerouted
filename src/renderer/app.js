@@ -1464,6 +1464,7 @@ function providerAccountHtml(account, provider) {
                 .join("")}`
             : `<div class="empty">No models configured for this account.</div>`
         }
+        ${account.type === "xai" ? `<button type="button" class="btn btn-secondary btn-sm" data-refresh-grok-models="${esc(account.id)}" ${account.enabled === false ? "disabled" : ""}>Refresh models</button>` : ""}
         <div class="label account-model-label">Add exact model ID</div>
         <div class="copy-field"><input class="input" id="add-model-${esc(account.id)}" placeholder="provider-model-id" /><button type="button" class="btn btn-secondary btn-sm" data-add-model="${esc(account.id)}">Test &amp; add</button></div>
         <div class="model-test-status" id="add-model-status-${esc(account.id)}" hidden></div>
@@ -1690,6 +1691,24 @@ function renderProviders() {
       toast(enabled ? "All models enabled" : "All models disabled");
       await refresh();
       renderProviders();
+    };
+  });
+  view.querySelectorAll("button[data-refresh-grok-models]").forEach((button) => {
+    button.onclick = async () => {
+      button.disabled = true;
+      button.textContent = "Refreshing…";
+      try {
+        const result = await api.invoke("app:refresh-grok-models", { providerId: button.dataset.refreshGrokModels });
+        if (!result?.ok) return toast(result?.error || "Could not refresh Grok models");
+        toast(`Found ${result.count} Grok models`);
+        await refresh();
+        if (page === "providers") renderProviders();
+      } catch {
+        toast("Could not refresh Grok models");
+      } finally {
+        button.disabled = false;
+        button.textContent = "Refresh models";
+      }
     };
   });
   view.querySelectorAll("button[data-add-model]").forEach((btn) => {
