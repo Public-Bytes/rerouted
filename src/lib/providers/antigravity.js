@@ -156,7 +156,6 @@ function toGeminiBody(body, model) {
   if (toolConfig) request.toolConfig = toolConfig;
   applyGeminiEffort(request.generationConfig, body);
   return {
-    project: cfg.projectId || undefined,
     model,
     userAgent: "antigravity",
     request,
@@ -444,7 +443,7 @@ async function pipeGeminiSse(upstreamBody, res, model) {
   return streamUsage;
 }
 
-async function refreshToken(provider, { fetchImpl = fetch } = {}) {
+async function refreshToken(provider, { fetchImpl = fetch, signal } = {}) {
   if (!provider.refreshToken) throw new Error("No Antigravity refresh token");
   const body = new URLSearchParams({
     grant_type: "refresh_token",
@@ -456,6 +455,8 @@ async function refreshToken(provider, { fetchImpl = fetch } = {}) {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
+    redirect: "error",
+    signal,
   });
   if (!res.ok) {
     const t = await res.text().catch(() => "");
@@ -471,44 +472,99 @@ async function refreshToken(provider, { fetchImpl = fetch } = {}) {
   };
 }
 
-async function chat(provider, { model, body, stream, signal, fetchImpl = fetch, onTokenRefresh } = {}) {
-  const mid = model || body.model || cfg.models[0].id;
-  const payload = toGeminiBody(body, mid);
-  if (provider.projectId) payload.project = provider.projectId;
-  const base = cfg.baseUrls[0];
+function antigravityMetadata() {
+  let platform = 0;
+  if (process.platform === "darwin") platform = process.arch === "arm64" ? 2 : 1;
+  else if (process.platform === "linux") platform = process.arch === "arm64" ? 4 : 3;
+  else if (process.platform === "win32") platform = 5;
+  return { ideType: 9, platform, pluginType: 2 };
+}
+
+async function request(provider, url, body, { fetchImpl = fetch, onTokenRefresh, signal, stream } = {}) {
+  const send = () => fetchImpl(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${provider.accessToken}`,
+      "User-Agent": "antigravity/1.107.0 darwin/arm64",
+      Accept: stream ? "text/event-stream" : "application/json",
+    },
+    body: JSON.stringify(body),
+    redirect: "error",
+    signal,
+  });
+
+  const response = await send();
+  if (response.status !== 401 || !provider.refreshToken) return response;
+  await response.body?.cancel();
+  const tokens = await refreshToken(provider, { fetchImpl, signal });
+  if (onTokenRefresh) await onTokenRefresh(tokens);
+  Object.assign(provider, tokens);
+  return send();
+}
+
+async function accountRequest(provider, action, body, options) {
+  const response = await request(provider, `${cfg.accountUrl}/v1internal:${action}`, body, options);
+  if (response.ok) return response.json();
+  await response.body?.cancel();
+  const error = new Error(`Google could not load Antigravity account details (HTTP ${response.status}).`);
+  error.status = response.status;
+  throw error;
+}
+
+async function loadProjectId(provider, options) {
+  const details = await accountRequest(provider, "loadCodeAssist", { metadata: antigravityMetadata(), mode: 1 }, options);
+  const project = details?.cloudaicompanionProject;
+  const projectId = typeof project === "string" ? project : project?.id;
+  if (typeof projectId !== "string" || !projectId.trim()) {
+    throw new Error("Google did not return a project for this Antigravity account. Reconnect the account and try again.");
+  }
+  return projectId;
+}
+
+async function discoverModels(provider, { fetchImpl, onTokenRefresh } = {}) {
+  const options = { fetchImpl, onTokenRefresh, signal: AbortSignal.timeout(15_000) };
+  const projectId = await loadProjectId(provider, options);
+  const catalog = await accountRequest(provider, "fetchAvailableModels", { project: projectId }, options);
+  if (!catalog?.models || typeof catalog.models !== "object" || Array.isArray(catalog.models)) {
+    throw new Error("Google returned an invalid Antigravity model list.");
+  }
+  const models = Object.entries(catalog.models).flatMap(([id, model]) => {
+    if (!id.startsWith("gemini-") || !model || model.isInternal) return [];
+    const name = typeof model.displayName === "string" ? model.displayName.trim() : "";
+    return [{ id, name: name || id, enabled: true }];
+  });
+  return { projectId, models };
+}
+
+async function chat(provider, { model, body = {}, stream, signal, fetchImpl, onTokenRefresh } = {}) {
+  const mid = model || body.model;
+  const options = { fetchImpl, onTokenRefresh, signal: signal || AbortSignal.timeout(15_000) };
+  const project = provider.projectId || await loadProjectId(provider, options);
+  const payload = { ...toGeminiBody(body, mid), project };
   const action = stream ? "streamGenerateContent?alt=sse" : "generateContent";
-  const url = `${base}/v1internal:${action}`;
-
-  async function once(accessToken) {
-    return fetchImpl(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-        "User-Agent": "antigravity/1.107.0 darwin/arm64",
-        Accept: stream ? "text/event-stream" : "application/json",
+  let response = await request(provider, `${cfg.baseUrls[0]}/v1internal:${action}`, payload, { ...options, stream });
+  if (response.status === 404) {
+    await response.body?.cancel();
+    response = Response.json({
+      error: {
+        code: 404,
+        status: "NOT_FOUND",
+        message: `Google could not find Gemini model "${mid}". Use Refresh models on the Antigravity account and choose an available model.`,
       },
-      body: JSON.stringify(payload),
-      signal,
-    });
+    }, { status: 404 });
   }
-
-  let res = await once(provider.accessToken);
-  if (res.status === 401 && provider.refreshToken) {
-    const tokens = await refreshToken(provider, { fetchImpl });
-    if (onTokenRefresh) await onTokenRefresh(tokens);
-    Object.assign(provider, tokens);
-    res = await once(provider.accessToken);
-  }
-  return { response: res, model: mid, translate: "gemini" };
+  return { response, model: mid, translate: "gemini" };
 }
 
 function listModels(provider) {
-  return (provider.models || cfg.models).map((m) => ({ ...m }));
+  return provider.models || [];
 }
 
 module.exports = {
+  antigravityMetadata,
   chat,
+  discoverModels,
   listModels,
   refreshToken,
   toGeminiBody,

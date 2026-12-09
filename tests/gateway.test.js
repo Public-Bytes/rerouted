@@ -1316,7 +1316,7 @@ describe("format translation", () => {
 });
 
 describe("requested OAuth model catalogs", () => {
-  it("ships the requested ChatGPT, Claude, Antigravity, and Grok models", () => {
+  it("uses bundled catalogs for ChatGPT and Claude and account catalogs for Antigravity and Grok", () => {
     assert.deepEqual(
       OAUTH.chatgpt.models.map((model) => model.id),
       [
@@ -1336,10 +1336,7 @@ describe("requested OAuth model catalogs", () => {
       OAUTH.claude.models.map((model) => model.id),
       ["claude-fable-5-1", "claude-fable-5", "claude-sonnet-5", "claude-opus-4-8", "claude-opus-4-7", "claude-haiku-4-5-20251001"]
     );
-    assert.deepEqual(
-      OAUTH.antigravity.models.map((model) => model.id),
-      ["gemini-3-flash-agent", "gemini-pro-agent"]
-    );
+    assert.deepEqual(OAUTH.antigravity.models, []);
     assert.deepEqual(OAUTH.xai.models, []);
   });
 

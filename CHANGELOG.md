@@ -9,6 +9,13 @@ Release tags use the form `vX.Y.Z` and match `package.json`. GitHub Releases car
 
 ## [Unreleased]
 
+## [0.5.19] - 2026-12-09
+
+### Fixed
+
+- Gemini requests and model tests use the Google project tied to the connected Antigravity account.
+- Antigravity accounts load Gemini models from Google. Use Refresh models on an existing account to find available models while keeping saved settings.
+
 ## [0.5.18] - 2026-12-04
 
 ### Fixed

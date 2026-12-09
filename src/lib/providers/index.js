@@ -120,6 +120,14 @@ function listSharedProviderModels(providers) {
   return [...shared.values()];
 }
 
+function mergeDiscoveredModels(saved, discovered) {
+  const models = new Map((saved || []).map((model) => [model.id, model]));
+  for (const model of discovered) {
+    models.set(model.id, { ...model, enabled: models.get(model.id)?.enabled !== false });
+  }
+  return [...models.values()];
+}
+
 function defaultModelsForType(type) {
   if (OAUTH[type]) return OAUTH[type].models.map((m) => ({ ...m, enabled: true }));
   if (type === "codex") return OAUTH.chatgpt.models.map((m) => ({ ...m, enabled: true }));
@@ -133,5 +141,6 @@ module.exports = {
   listProviderModels,
   listSharedProviderModels,
   defaultModelsForType,
+  mergeDiscoveredModels,
   TYPE_ADAPTER,
 };
