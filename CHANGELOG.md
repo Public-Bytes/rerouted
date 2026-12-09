@@ -9,6 +9,12 @@ Release tags use the form `vX.Y.Z` and match `package.json`. GitHub Releases car
 
 ## [Unreleased]
 
+## [0.5.21] - 2026-12-09
+
+### Fixed
+
+- Remove the old Gemini Flash Agent and Gemini Pro Agent defaults from saved Antigravity accounts on startup.
+
 ## [0.5.20] - 2026-12-09
 
 ### Fixed

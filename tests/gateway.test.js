@@ -562,7 +562,7 @@ describe("gateway Responses API", () => {
           enabled: true,
           createdAt: 100,
           models: [
-            { id: "gemini-3-flash-agent", name: "Gemini 3 Flash", enabled: true },
+            { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", enabled: true },
           ],
         },
       ],
@@ -602,7 +602,7 @@ describe("gateway Responses API", () => {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "antigravity/gemini-3-flash-agent",
+          model: "antigravity/gemini-4-hydrogen",
           input: "Reply with OK",
           stream: true,
         }),
