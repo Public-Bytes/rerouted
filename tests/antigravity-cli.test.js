@@ -2,11 +2,15 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { it } = require("node:test");
 const agy = require("../src/lib/antigravity-cli");
 const { chat } = require("../src/lib/antigravity-chat");
+const { createGateway } = require("../src/lib/gateway");
+const { createRouter } = require("../src/lib/router");
+const { createStore } = require("../src/lib/store");
 
 function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "rerouted-agy-test-"));
@@ -20,6 +24,7 @@ function setup(t) {
   });
   fs.writeFileSync(exe, `#!/usr/bin/env node
 const fs = require("node:fs");
+const http = require("node:http");
 const args = process.argv.slice(2);
 const marker = process.env.HOME + "/signed-in";
 if (args[0] === "models") {
@@ -109,4 +114,46 @@ it("returns the tool call to the client and returns a CLI sign-in failure as 401
   assert.equal(value.choices[0].message.tool_calls[0].function.name, "lookup");
   const refused = await chat(provider, { model, body: { messages: [{ role: "user", content: "refuse me" }] }, stream: true });
   assert.equal(refused.response.status, 401);
+});
+
+it("preserves Antigravity CLI responses through the gateway", async (t) => {
+  const cliHome = setup(t);
+  const store = createStore(path.join(cliHome, "rerouted-config.json"));
+  store.seed({ providers: [{
+    id: "prov_cli_gemini",
+    type: "antigravity",
+    cliHome,
+    enabled: true,
+    models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon", enabled: true, antigravityIds: ["gemini-4-neon-high"] }],
+  }] });
+  const gateway = createGateway({ store, router: createRouter({ store }) });
+  const server = http.createServer((req, res) => gateway.handle(req, res));
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const endpoint = `http://127.0.0.1:${server.address().port}/v1/chat/completions`;
+    const request = (stream) => fetch(endpoint, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + store.load().apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "antigravity/gemini-4-neon",
+        messages: [{ role: "user", content: "Hello" }],
+        reasoning_effort: "high",
+        stream,
+      }),
+    });
+
+    const complete = await request(false);
+    assert.equal(complete.status, 200);
+    const json = await complete.json();
+    assert.equal(json.choices[0].message.content, "gemini-4-neon-high");
+    assert.equal(json.usage.prompt_tokens_details.cached_tokens, 8);
+    const streaming = await request(true);
+    assert.equal(streaming.status, 200);
+    const output = await streaming.text();
+    assert.match(output, /"content":"gemini-4-neon-high"/);
+    assert.match(output, /"cached_tokens":8/);
+    assert.match(output, /data: \[DONE\]/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

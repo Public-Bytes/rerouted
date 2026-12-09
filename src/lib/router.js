@@ -1126,7 +1126,7 @@ function createRouter({
                   collect: false,
                   reasoningScope: meta.reasoningScope,
                 });
-              } else if (meta.translate === "gemini" || provider.type === "antigravity") {
+              } else if (meta.translate === "gemini") {
                 return await antigravity.pipeGeminiSse(res.body, clientRes, upstreamModel);
               } else {
                 return await pipeOpenAiCompatibleSse(res.body, clientRes);
@@ -1204,7 +1204,7 @@ function createRouter({
       let openAiJson = raw;
       if (meta.translate === true || provider.type === "claude") {
         openAiJson = claude.fromAnthropicJson(raw, upstreamModel);
-      } else if (meta.translate === "gemini" || provider.type === "antigravity") {
+      } else if (meta.translate === "gemini") {
         openAiJson = antigravity.fromGeminiJson(raw, upstreamModel);
       }
       if (!isUsableChatCompletion(openAiJson)) {
