@@ -120,8 +120,11 @@ function listSharedProviderModels(providers) {
   return [...shared.values()];
 }
 
-function mergeDiscoveredModels(saved, discovered) {
-  const models = new Map((saved || []).map((model) => [model.id, model]));
+function mergeDiscoveredModels(saved, discovered, hiddenModelIds = []) {
+  const hidden = new Set(hiddenModelIds);
+  const models = new Map((saved || [])
+    .filter((model) => !hidden.has(model.id))
+    .map((model) => [model.id, model]));
   for (const model of discovered) {
     models.set(model.id, { ...model, enabled: models.get(model.id)?.enabled !== false });
   }

@@ -1,7 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
-const { OAUTH } = require("../constants");
+const { OAUTH, ANTIGRAVITY_HIDDEN_MODEL_IDS } = require("../constants");
 const { openaiChunk, formatSseData, SSE_DONE, createSseParser } = require("../sse");
 const { applyGeminiEffort } = require("./effort");
 const { textFromOpenAiContent, toGeminiParts } = require("./content");
@@ -529,16 +529,46 @@ async function discoverModels(provider, { fetchImpl, onTokenRefresh } = {}) {
   if (!catalog?.models || typeof catalog.models !== "object" || Array.isArray(catalog.models)) {
     throw new Error("Google returned an invalid Antigravity model list.");
   }
-  const models = Object.entries(catalog.models).flatMap(([id, model]) => {
-    if (!id.startsWith("gemini-") || !model || model.isInternal) return [];
-    const name = typeof model.displayName === "string" ? model.displayName.trim() : "";
-    return [{ id, name: name || id, enabled: true }];
+  if (!Array.isArray(catalog.agentModelSorts)) {
+    throw new Error("Google did not return the Antigravity model picker for this account.");
+  }
+
+  const pickerIds = new Set();
+  for (const sort of catalog.agentModelSorts) {
+    for (const group of sort?.groups || []) {
+      for (const id of group?.modelIds || []) pickerIds.add(id);
+    }
+  }
+  const imageIds = new Set(catalog.imageGenerationModelIds || []);
+  const models = [...pickerIds].flatMap((id) => {
+    if (typeof id !== "string" || !id.startsWith("gemini-")) return [];
+    const model = catalog.models[id];
+    const name = typeof model?.displayName === "string" ? model.displayName.trim() : "";
+    if (!name || model.isInternal || imageIds.has(id) || ANTIGRAVITY_HIDDEN_MODEL_IDS.has(id)) return [];
+    return [{ id, name, enabled: true }];
   });
-  return { projectId, models };
+
+  const selectableIds = new Set(models.map((model) => model.id));
+  const hiddenModelIds = Object.keys(catalog.models)
+    .filter((id) => id.startsWith("gemini-") && !selectableIds.has(id));
+  return { projectId, models, hiddenModelIds };
 }
 
 async function chat(provider, { model, body = {}, stream, signal, fetchImpl, onTokenRefresh } = {}) {
   const mid = model || body.model;
+  if (ANTIGRAVITY_HIDDEN_MODEL_IDS.has(mid)) {
+    return {
+      response: Response.json({
+        error: {
+          code: 404,
+          status: "NOT_FOUND",
+          message: "This ID is outside Google's Antigravity model picker. Use Refresh models to find choices for this account.",
+        },
+      }, { status: 404 }),
+      model: mid,
+      translate: "gemini",
+    };
+  }
   const options = { fetchImpl, onTokenRefresh, signal: signal || AbortSignal.timeout(15_000) };
   const project = provider.projectId || await loadProjectId(provider, options);
   const payload = { ...toGeminiBody(body, mid), project };

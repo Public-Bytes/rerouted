@@ -114,6 +114,8 @@ describe("shared control plane", () => {
         models: [
           { id: "gemini-3-flash", name: "Gemini Flash", enabled: false },
           { id: "manually-added", name: "Manually added", enabled: true },
+          { id: "gemini-compatibility-alias", name: "Alias", enabled: true },
+          { id: "gemini-4-hydrogen-sonar", name: "gemini-4-hydrogen-sonar", enabled: true },
         ],
       });
     });
@@ -125,9 +127,11 @@ describe("shared control plane", () => {
       assert.match(url, /:fetchAvailableModels$/);
       assert.deepEqual(JSON.parse(options.body), { project: "account-project" });
       return Response.json({
+        agentModelSorts: [{ groups: [{ modelIds: ["gemini-3-flash", "gemini-new"] }] }],
         models: {
           "gemini-3-flash": { displayName: "Gemini 3 Flash" },
           "gemini-new": { displayName: "Gemini New" },
+          "gemini-compatibility-alias": { displayName: "Alias" },
         },
       });
     });

@@ -6,7 +6,7 @@ const antigravity = require("../src/lib/providers/antigravity");
 const { runProviderModelTest } = require("../src/lib/model-test");
 
 describe("Antigravity account models", () => {
-  it("refreshes an expired token and uses the account project to discover Gemini models", async () => {
+  it("refreshes the token and loads the Gemini models in the account picker", async () => {
     const provider = { accessToken: "expired", refreshToken: "refresh" };
     const requests = [];
     const persisted = [];
@@ -26,10 +26,23 @@ describe("Antigravity account models", () => {
         assert.equal(url, `${antigravity.cfg.accountUrl}/v1internal:fetchAvailableModels`);
         assert.deepEqual(JSON.parse(request.body), { project: "account-project" });
         return Response.json({
+          agentModelSorts: [{
+            displayName: "Recommended",
+            groups: [{ modelIds: [
+              "gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen",
+              "gemini-internal", "gemini-no-name", "gemini-image",
+            ] }],
+          }],
+          imageGenerationModelIds: ["gemini-image"],
           models: {
-            "gemini-3-flash": { displayName: "Gemini 3 Flash" },
-            "gemini-new": {},
-            "gemini-internal": { isInternal: true },
+            "gemini-4-neon": { displayName: "Gemini 4 Neon" },
+            "gemini-4-carbon": { displayName: "Gemini 4 Carbon" },
+            "gemini-4-hydrogen": { displayName: "Gemini 4 Hydrogen" },
+            "gemini-4-hydrogen-sonar": {},
+            "gemini-internal": { displayName: "Internal", isInternal: true },
+            "gemini-no-name": {},
+            "gemini-image": { displayName: "Image generator" },
+            "gemini-compatibility-alias": { displayName: "Compatibility alias" },
             "tab-completion": {},
           },
         });
@@ -43,10 +56,24 @@ describe("Antigravity account models", () => {
     assert.deepEqual(result, {
       projectId: "account-project",
       models: [
-        { id: "gemini-3-flash", name: "Gemini 3 Flash", enabled: true },
-        { id: "gemini-new", name: "gemini-new", enabled: true },
+        { id: "gemini-4-neon", name: "Gemini 4 Neon", enabled: true },
+        { id: "gemini-4-carbon", name: "Gemini 4 Carbon", enabled: true },
+        { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", enabled: true },
+      ],
+      hiddenModelIds: [
+        "gemini-4-hydrogen-sonar", "gemini-internal", "gemini-no-name",
+        "gemini-image", "gemini-compatibility-alias",
       ],
     });
+  });
+
+  it("does not make a request for the model accidentally exposed by the old catalog", async () => {
+    const result = await antigravity.chat({ accessToken: "test-token" }, {
+      model: "gemini-4-hydrogen-sonar",
+      fetchImpl: async () => assert.fail("Unexpected request"),
+    });
+    assert.equal(result.response.status, 404);
+    assert.match((await result.response.json()).error.message, /outside Google's Antigravity model picker/);
   });
 
   it("looks up the project for an existing account before testing a model", async () => {

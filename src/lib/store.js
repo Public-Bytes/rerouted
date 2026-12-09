@@ -7,6 +7,7 @@ const {
   DEFAULT_PORT,
   OAUTH,
   RETIRED_OAUTH_MODELS,
+  ANTIGRAVITY_HIDDEN_MODEL_IDS,
   OAUTH_MODEL_RENAMES,
 } = require("./constants");
 const { ensureUniqueComboNames, providerRouteIds } = require("./combos");
@@ -226,6 +227,9 @@ function migrate(cfg) {
         ...(family === "xai" && m.grokReasoning ? { grokReasoning: m.grokReasoning } : {}),
       };
     });
+    if (family === "antigravity") {
+      p.models = p.models.filter((model) => !ANTIGRAVITY_HIDDEN_MODEL_IDS.has(model.id));
+    }
     mergeOAuthCatalog(p, { removeRetired: needsRetiredOAuthCleanup });
   }
 

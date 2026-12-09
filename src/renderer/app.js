@@ -1700,7 +1700,7 @@ function renderProviders() {
       try {
         const result = await api.invoke("app:refresh-account-models", { providerId: button.dataset.refreshAccountModels });
         if (!result?.ok) return toast(result?.error || "Could not refresh models");
-        toast(`Found ${result.count} ${result.count === 1 ? "model" : "models"}`);
+        toast(result.notice || `Found ${result.count} ${result.count === 1 ? "model" : "models"}`);
         await refresh();
         if (page === "providers") renderProviders();
       } catch {
