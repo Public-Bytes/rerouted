@@ -137,8 +137,12 @@ const RETIRED_OAUTH_MODELS = {
   xai: ["grok-4", "grok-code-fast-1", "grok-3"],
 };
 
-// Remove the metadata-only model exposed by the 0.5.19 Antigravity catalog.
-const ANTIGRAVITY_HIDDEN_MODEL_IDS = new Set(["gemini-4-hydrogen-sonar"]);
+// Older builds saved two bundled defaults and exposed Sonar from account metadata.
+const ANTIGRAVITY_HIDDEN_MODEL_IDS = new Set([
+  "gemini-3-flash-agent",
+  "gemini-pro-agent",
+  "gemini-4-hydrogen-sonar",
+]);
 
 // Keep persisted configurations and routes compatible with the old catalog ID.
 const OAUTH_MODEL_RENAMES = {

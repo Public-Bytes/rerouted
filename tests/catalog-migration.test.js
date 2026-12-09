@@ -72,6 +72,43 @@ describe("OAuth catalog migration", () => {
     }
   });
 
+  it("removes obsolete Gemini defaults from a current config without changing account or route settings", () => {
+    const cfg = migrate({
+      version: 9,
+      providers: [{
+        id: "prov_antigravity",
+        type: "antigravity",
+        accountAlias: "oauth3",
+        enabled: true,
+        models: [
+          "gemini-3-flash-agent",
+          { id: "gemini-pro-agent", name: "Gemini Pro Agent", enabled: true },
+          { id: "gemini-4-hydrogen-sonar", enabled: false },
+          { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", enabled: false },
+          "my-manual-gemini-id",
+        ],
+      }],
+      combos: [{
+        id: "combo_fallback",
+        name: "Fallback",
+        members: [
+          { providerType: "antigravity", model: "gemini-pro-agent" },
+          { providerType: "antigravity", model: "gemini-4-hydrogen" },
+        ],
+      }],
+    });
+
+    assert.equal(cfg.providers[0].accountAlias, "oauth3");
+    assert.equal(cfg.providers[0].enabled, true);
+    assert.deepEqual(cfg.providers[0].models, [
+      { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", enabled: false },
+      { id: "my-manual-gemini-id", name: "my-manual-gemini-id", enabled: true },
+    ]);
+    assert.deepEqual(cfg.combos[0].members.map((member) => member.model), [
+      "gemini-pro-agent", "gemini-4-hydrogen",
+    ]);
+  });
+
   it("allows a retired catalog ID to be explicitly re-added after cleanup", () => {
     const cfg = migrate({
       version: 7,

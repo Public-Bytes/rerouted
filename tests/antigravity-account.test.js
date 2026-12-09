@@ -67,13 +67,15 @@ describe("Antigravity account models", () => {
     });
   });
 
-  it("does not make a request for the model accidentally exposed by the old catalog", async () => {
-    const result = await antigravity.chat({ accessToken: "test-token" }, {
-      model: "gemini-4-hydrogen-sonar",
-      fetchImpl: async () => assert.fail("Unexpected request"),
-    });
-    assert.equal(result.response.status, 404);
-    assert.match((await result.response.json()).error.message, /outside Google's Antigravity model picker/);
+  it("rejects legacy bundled and metadata IDs before sending an upstream request", async () => {
+    for (const model of ["gemini-3-flash-agent", "gemini-pro-agent", "gemini-4-hydrogen-sonar"]) {
+      const result = await antigravity.chat({ accessToken: "test-token" }, {
+        model,
+        fetchImpl: async () => assert.fail(`Unexpected request for ${model}`),
+      });
+      assert.equal(result.response.status, 404);
+      assert.match((await result.response.json()).error.message, /outside Google's Antigravity model picker/);
+    }
   });
 
   it("looks up the project for an existing account before testing a model", async () => {
