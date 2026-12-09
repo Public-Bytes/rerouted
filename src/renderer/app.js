@@ -475,6 +475,7 @@ function renderOauthProviders() {
       const panel = $("#oauth-panel");
       panel.innerHTML = `<div class="card"><div class="card-title">Signing in to ${esc(providerLabel(type))}…</div>
         <div class="card-sub">${esc(prompt.instruction)}</div>
+        <a id="onboarding-auth-link" target="_blank" rel="noopener" hidden>Open Google sign-in</a>
         ${oauthRiskNotice()}
         <div class="btn-row" style="margin-top:10px">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-reopen">Restart sign-in</button>
@@ -483,8 +484,17 @@ function renderOauthProviders() {
         <div class="oauth-paste-entry"><label class="label" for="paste-code">${esc(prompt.fieldLabel)}</label>
         <input class="input" id="paste-code" placeholder="${esc(prompt.placeholder)}" autocomplete="off" /></div>
       </div>`;
-      await api.invoke("app:oauth-start", type);
-      $("#btn-reopen").onclick = () => api.invoke("app:oauth-start", type);
+      const start = async () => {
+        const result = await api.invoke("app:oauth-start", type);
+        const link = panel.querySelector("#onboarding-auth-link");
+        if (!result?.ok) return toast(result?.error || "Could not start sign-in");
+        if (type === "antigravity" && result.authUrl && link) {
+          link.href = result.authUrl;
+          link.hidden = false;
+        }
+      };
+      $("#btn-reopen").onclick = start;
+      await start();
       $("#btn-done").onclick = async () => {
         try {
           const paste = $("#paste-code").value.trim() || undefined;
@@ -1443,6 +1453,7 @@ function providerAccountHtml(account, provider) {
       ${
         open
           ? `<div class="provider-detail">
+        ${account.needsCliReconnect ? '<div class="card-sub">Reconnect to use the Antigravity CLI.</div>' : ""}
         <div class="provider-meta-line"><span class="pill">${esc(provider.name)}</span>${account.accountAlias ? `<span class="pill mono">${esc(account.accountAlias)}</span>` : ""}<span class="pill">${models.length} models</span></div>
         ${
           models.length

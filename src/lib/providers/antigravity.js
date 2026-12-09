@@ -1,6 +1,8 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const agy = require("../antigravity-cli");
+const cliChat = require("../antigravity-chat");
 const { OAUTH, ANTIGRAVITY_HIDDEN_MODEL_IDS } = require("../constants");
 const { openaiChunk, formatSseData, SSE_DONE, createSseParser } = require("../sse");
 const { applyGeminiEffort } = require("./effort");
@@ -523,6 +525,7 @@ async function loadProjectId(provider, options) {
 }
 
 async function discoverModels(provider, { fetchImpl, onTokenRefresh } = {}) {
+  if (provider.cliHome) return agy.discoverModels(provider);
   const options = { fetchImpl, onTokenRefresh, signal: AbortSignal.timeout(15_000) };
   const projectId = await loadProjectId(provider, options);
   const catalog = await accountRequest(provider, "fetchAvailableModels", { project: projectId }, options);
@@ -556,6 +559,7 @@ async function discoverModels(provider, { fetchImpl, onTokenRefresh } = {}) {
 
 async function chat(provider, { model, body = {}, stream, signal, fetchImpl, onTokenRefresh } = {}) {
   const mid = model || body.model;
+  if (provider.cliHome) return cliChat.chat(provider, { model: mid, body, stream, signal });
   if (ANTIGRAVITY_HIDDEN_MODEL_IDS.has(mid)) {
     return {
       response: Response.json({

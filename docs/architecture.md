@@ -115,7 +115,7 @@ locked-account skips, and terminal exhaustion are written as structured logs.
 - `cloudflare.js` discovers runnable Workers AI models through the paginated `/ai/models/search` API and delegates requests to Cloudflare's OpenAI-compatible chat endpoint.
 - `chatgpt.js` translates chat-completion requests to the ChatGPT Codex Responses surface and normalizes Responses SSE.
 - `claude.js` translates OpenAI messages and tools to Anthropic Messages, applies the current OAuth client contract, and converts JSON/SSE back to OpenAI shapes.
-- `antigravity.js` translates Gemini-style upstream requests and SSE.
+- `antigravity.js` routes new Antigravity connections through `antigravity-cli.js` and `antigravity-chat.js`. The CLI owns Google sign-in, model discovery, quota, and chat. The relay translates the CLI response into the gateway format and returns tool calls to the client.
 - `xai.js` translates chat-completion requests to the xAI subscription Responses surface and normalizes its forced SSE stream.
 
 OAuth access-token refreshes are persisted back to the provider record when an adapter returns updated tokens.

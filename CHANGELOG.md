@@ -9,6 +9,13 @@ Release tags use the form `vX.Y.Z` and match `package.json`. GitHub Releases car
 
 ## [Unreleased]
 
+## [0.5.22] - 2026-12-09
+
+### Changed
+
+- New and reconnected Antigravity accounts use the official Google CLI for sign-in, model discovery, quota, and chat. The model list includes the reasoning levels available to each account.
+- Install `agy` on the gateway host and reconnect an existing Antigravity account to switch to the CLI.
+
 ## [0.5.21] - 2026-12-09
 
 ### Fixed

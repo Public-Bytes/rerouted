@@ -91,6 +91,8 @@ Timeouts and retryable `408`, `429`, and `5xx` responses can advance the route. 
 - **Local credential discovery:** supported credentials already stored in known files, or in the macOS Keychain where available, can be imported instead of re-entered.
 - **Multiple accounts:** connect more than one account for the same provider. Routes select Provider then Model; ReRouted tries every eligible account for that provider/model before advancing to the next route member.
 
+Gemini uses the [Google Antigravity CLI](https://antigravity.google/docs/cli/tutorial/). Install `agy` on the machine running ReRouted, then add or reconnect an Antigravity account. ReRouted opens Google's sign-in and asks for the code Google shows. Each connection has its own CLI profile. **Refresh models** lists what that account can use.
+
 OAuth accounts and keyed providers can live in the same route. ReRouted handles request translation and normalizes supported upstream responses back into the shape your client expects.
 
 ReRouted is an independent project and is not affiliated with or endorsed by any upstream provider.

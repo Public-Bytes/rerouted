@@ -225,6 +225,8 @@ function migrate(cfg) {
         name: m.name || m.id,
         enabled: m.enabled !== false,
         ...(family === "xai" && m.grokReasoning ? { grokReasoning: m.grokReasoning } : {}),
+        ...(family === "antigravity" && Array.isArray(m.antigravityIds)
+          ? { antigravityIds: m.antigravityIds.filter((id) => typeof id === "string") } : {}),
       };
     });
     if (family === "antigravity") {

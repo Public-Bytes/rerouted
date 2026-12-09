@@ -2,6 +2,15 @@
 
 (function exposeOAuthPrompt(root) {
   function oauthPrompt(type) {
+    if (type === "antigravity") {
+      return {
+        instruction: "Sign in to Google through the Antigravity CLI, then paste the authorization code Google shows you.",
+        status: "Paste the authorization code shown by Google.",
+        fieldLabel: "Google authorization code",
+        placeholder: "Paste the code shown by Google",
+        primaryPaste: true,
+      };
+    }
     if (type === "xai") {
       return {
         instruction:
