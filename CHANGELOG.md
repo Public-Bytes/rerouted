@@ -9,7 +9,7 @@ Release tags use the form `vX.Y.Z` and match `package.json`. GitHub Releases car
 
 ## [Unreleased]
 
-## [0.5.22] - 2026-12-09
+## [0.5.23] - 2026-12-09
 
 ### Changed
 
