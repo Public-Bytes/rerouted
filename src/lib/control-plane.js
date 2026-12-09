@@ -1,5 +1,7 @@
 "use strict";
 
+const path = require("node:path");
+const agy = require("./antigravity-cli");
 const { hydrateUsageIdentity } = require("./usage");
 const { hashPassword, verifyPassword, generateId, generateApiKey } = require("./password");
 const { startOAuth, completeOAuth, oauthStatus, clearPending } = require("./oauth");
@@ -58,6 +60,8 @@ function createControlPlane({
     throw new TypeError("Control plane requires the ReRouted runtime services");
   }
 
+  const agyRoot = path.join(path.dirname(store.getPath()), "antigravity-cli");
+  const agyLogin = agy.createLogin(agyRoot);
   const handlers = new Map();
   const handle = (channel, handler) => {
     if (handlers.has(channel)) throw new Error(`Duplicate control-plane handler: ${channel}`);
@@ -111,7 +115,8 @@ function createControlPlane({
       email: p.email,
       profileName: p.profileName,
       enabled: p.enabled !== false,
-      hasToken: !!(p.accessToken || p.apiKey),
+      hasToken: p.type === "antigravity" ? !!p.cliHome : !!(p.accessToken || p.apiKey),
+      ...(p.type === "antigravity" ? { needsCliReconnect: !p.cliHome } : {}),
       models,
       baseUrl: p.baseUrl,
     };
@@ -243,7 +248,7 @@ handle("app:change-admin-password", async (_e, { current, next }) => {
 handle("app:oauth-start", async (_e, type) => {
   try {
     logger.oauth(`UI requested OAuth start for ${type}`);
-    const result = await startOAuth(type);
+    const result = type === "antigravity" ? await agyLogin.start() : await startOAuth(type);
     logger.oauth(`Opening external browser for ${type}`);
     if (runtime === "desktop") await openExternal(result.authUrl);
     logger.oauth(`Browser open dispatched for ${type}`);
@@ -265,20 +270,33 @@ handle("app:oauth-start", async (_e, type) => {
 handle("app:oauth-status", async (_e, type) => oauthStatus(type));
 
 handle("app:oauth-cancel", async (_e, type) => {
-  clearPending(type);
+  if (type === "antigravity") agyLogin.cancel();
+  else clearPending(type);
   return { ok: true };
 });
 
 handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
+  let newCliHome;
+  let savedCliHome = false;
   try {
     logger.oauth(`UI requested OAuth complete for ${type}`, {
       providerId: providerId || null,
       pasteLen: pasteCode ? String(pasteCode).length : 0,
     });
-    const account = await completeOAuth(type, { pasteCode });
+    const replacing = type === "antigravity" && providerId
+      ? store.load().providers.find((provider) => provider.id === providerId)
+      : null;
+    if (type === "antigravity" && providerId && replacing?.type !== type) {
+      return { ok: false, error: "Antigravity account changed. Start sign-in again." };
+    }
+    const account = type === "antigravity" ? await agyLogin.complete(pasteCode) : await completeOAuth(type, { pasteCode });
+    if (account.cliHome) {
+      newCliHome = account.cliHome;
+      account.id = generateId("prov");
+    }
     const discover = MODEL_DISCOVERY.get(account.type);
     let hiddenModelIds;
-    if (discover) {
+    if (discover && !account.cliHome) {
       try {
         const { hiddenModelIds: hidden, ...details } = await discover(account);
         hiddenModelIds = hidden;
@@ -287,15 +305,21 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
         logger.warn(safeErrorBody(error.message));
       }
     }
+    let oldCliHome;
     store.update((cfg) => {
       if (providerId) {
         const i = cfg.providers.findIndex((p) => p.id === providerId);
+        if (replacing && (i < 0 || cfg.providers[i].cliHome !== replacing.cliHome || cfg.providers[i].accessToken !== replacing.accessToken)) {
+          throw new Error("Antigravity account changed. Start sign-in again.");
+        }
         if (i >= 0) {
           const prev = cfg.providers[i];
+          if (account.cliHome) oldCliHome = prev.cliHome;
           cfg.providers[i] = {
             ...prev,
             accessToken: account.accessToken,
-            refreshToken: account.refreshToken || prev.refreshToken,
+            refreshToken: account.cliHome ? undefined : account.refreshToken || prev.refreshToken,
+            ...(account.cliHome ? { cliHome: account.cliHome } : {}),
             expiresAt: account.expiresAt,
             accountId: account.accountId || prev.accountId,
             projectId: account.type === "antigravity" ? account.projectId : account.projectId || prev.projectId,
@@ -303,13 +327,19 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
             profileName: account.profileName || prev.profileName,
             name: prev.name || account.name,
             enabled: true,
-            ...(discover ? { models: mergeDiscoveredModels(prev.models, account.models, hiddenModelIds) } : {}),
+            ...(discover ? { models: mergeDiscoveredModels(
+              account.cliHome ? (prev.models || []).filter((model) => account.models.some((item) => item.id === model.id)) : prev.models,
+              account.models,
+              hiddenModelIds
+            ) } : {}),
           };
           return;
         }
       }
       cfg.providers.push(account);
     });
+    savedCliHome = true;
+    if (oldCliHome) await agy.removeProfile(agyRoot, oldCliHome);
     logger.oauth(`OAuth complete SUCCESS for ${type}`, {
       name: account.name,
       reauthed: !!providerId,
@@ -326,6 +356,7 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
       },
     };
   } catch (e) {
+    if (newCliHome && !savedCliHome) await agy.removeProfile(agyRoot, newCliHome);
     logger.error(`oauth-complete FAILED for ${type}: ${e.message}`);
     return { ok: false, error: e.message, logFile: logger.getFilePath() };
   }
@@ -402,6 +433,7 @@ handle("app:test-keyed-provider", async (_e, payload) => {
 });
 
 handle("app:remove-provider", async (_e, id) => {
+  const cliHome = store.load().providers.find((provider) => provider.id === id)?.cliHome;
   store.update((cfg) => {
     const removed = cfg.providers.find((p) => p.id === id);
     cfg.providers = cfg.providers.filter((p) => p.id !== id);
@@ -413,6 +445,7 @@ handle("app:remove-provider", async (_e, id) => {
       }
     }
   });
+  if (cliHome) await agy.removeProfile(agyRoot, cliHome);
   return { ok: true };
 });
 
@@ -584,15 +617,19 @@ handle("app:set-all-models-enabled", async (_e, { providerId, enabled }) => {
 handle("app:refresh-account-models", async (_e, { providerId }) => {
   const provider = store.load().providers.find((item) => item.id === providerId);
   const discover = MODEL_DISCOVERY.get(provider?.type);
-  if (!discover || provider.enabled === false || !provider.accessToken) {
+  if (provider?.type === "antigravity" && !provider.cliHome) {
+    return { ok: false, error: "Reconnect this account to the Antigravity CLI first." };
+  }
+  if (!discover || provider.enabled === false || !(provider.accessToken || provider.cliHome)) {
     return { ok: false, error: "Connect and enable the account first." };
   }
+  const expectedCliHome = provider.cliHome;
 
   let expectedAccessToken = provider.accessToken;
   function updateCurrent(update) {
     store.update((cfg) => {
       const current = cfg.providers.find((item) => item.id === providerId);
-      if (current?.accessToken !== expectedAccessToken || current.enabled === false) {
+      if (!current || current.accessToken !== expectedAccessToken || current.cliHome !== expectedCliHome || current.enabled === false) {
         throw new Error("The account changed. Try again.");
       }
       update(current);
@@ -607,7 +644,10 @@ handle("app:refresh-account-models", async (_e, { providerId }) => {
       },
     });
     updateCurrent((current) => {
-      current.models = mergeDiscoveredModels(current.models, models, hiddenModelIds);
+      const saved = expectedCliHome
+        ? (current.models || []).filter((model) => models.some((item) => item.id === model.id))
+        : current.models;
+      current.models = mergeDiscoveredModels(saved, models, hiddenModelIds);
       if (projectId) current.projectId = projectId;
     });
     const notice = provider.type === "antigravity" && !models.length
@@ -626,6 +666,9 @@ handle("app:add-model", async (_e, { providerId, modelId }) => {
   const prov = (cfg.providers || []).find((p) => p.id === providerId);
   if (!prov) return { ok: false, error: "Provider not found" };
   if (prov.enabled === false) return { ok: false, error: "Provider is disabled" };
+  if (prov.type === "antigravity" && !prov.cliHome) {
+    return { ok: false, error: "Reconnect this account to the Antigravity CLI first." };
+  }
   if (isCustomProviderType(prov.type)) {
     const conflict = customModelRouteConflict(prov.name, [mid], cfg.combos);
     if (conflict) {

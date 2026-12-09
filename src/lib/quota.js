@@ -1,6 +1,7 @@
 "use strict";
 
 const os = require("node:os");
+const agy = require("./antigravity-cli");
 const { antigravityMetadata } = require("./providers/antigravity");
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -202,7 +203,29 @@ async function responseJson(res) {
   }
 }
 
+async function fetchAntigravityCliQuota(provider, signal) {
+  const { stdout } = await agy.run(provider.cliHome, ["usage", "--json"], signal);
+  const start = stdout.indexOf("{");
+  const end = stdout.lastIndexOf("}");
+  const result = JSON.parse(stdout.slice(start, end + 1));
+  if (result.status !== "SUCCESS" || !result.command || result.num_turns || typeof result.response !== "string") {
+    throw new Error("Antigravity CLI could not read this account’s quota.");
+  }
+  const windows = [];
+  for (const line of result.response.split("\n")) {
+    const [group, label, remaining, reset] = line.trim().split("\t");
+    if (!group || !label || !/^\d+(?:\.\d+)?%$/.test(remaining || "")) continue;
+    const key = (group + " " + label).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const item = quotaWindow(key, group + " " + label.replace(/ Remaining$/i, ""), 100 - parseFloat(remaining), reset, null);
+    if (item) windows.push(item);
+  }
+  return { supported: true, source: "Antigravity CLI", windows, credits: null };
+}
+
 async function fetchProviderQuota(provider, { fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  if (provider?.type === "antigravity" && provider.cliHome) {
+    return fetchAntigravityCliQuota(provider, AbortSignal.timeout(timeoutMs));
+  }
   if (!provider?.accessToken) {
     return { supported: false, note: "No OAuth access token available" };
   }
@@ -362,7 +385,7 @@ function createQuotaService({
     const types = new Set(["chatgpt", "codex", "claude", "antigravity", "xai"]);
     return (store?.load()?.providers || []).filter(
       (provider) =>
-        provider && provider.enabled !== false && provider.accessToken && types.has(provider.type)
+        provider && provider.enabled !== false && (provider.accessToken || provider.cliHome) && types.has(provider.type)
     );
   }
 

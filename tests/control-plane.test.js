@@ -103,46 +103,33 @@ describe("shared control plane", () => {
     });
   });
 
-  it("refreshes Gemini models and saves the project without changing saved model settings", async (t) => {
+  it("refreshes Gemini from the CLI and preserves settings for models still available", async (t) => {
     const runtime = tempRuntime();
     const providerId = "prov_antigravity";
     runtime.store.update((cfg) => {
       cfg.providers.push({
         id: providerId,
         type: "antigravity",
-        accessToken: "test-token",
+        cliHome: "/test/antigravity",
         models: [
           { id: "gemini-3-flash", name: "Gemini Flash", enabled: false },
-          { id: "manually-added", name: "Manually added", enabled: true },
-          { id: "gemini-compatibility-alias", name: "Alias", enabled: true },
-          { id: "gemini-4-hydrogen-sonar", name: "gemini-4-hydrogen-sonar", enabled: true },
+          { id: "old-alias", name: "Alias", enabled: true },
         ],
       });
     });
-
-    t.mock.method(globalThis, "fetch", async (url, options) => {
-      if (url.endsWith(":loadCodeAssist")) {
-        return Response.json({ cloudaicompanionProject: "account-project" });
-      }
-      assert.match(url, /:fetchAvailableModels$/);
-      assert.deepEqual(JSON.parse(options.body), { project: "account-project" });
-      return Response.json({
-        agentModelSorts: [{ groups: [{ modelIds: ["gemini-3-flash", "gemini-new"] }] }],
-        models: {
-          "gemini-3-flash": { displayName: "Gemini 3 Flash" },
-          "gemini-new": { displayName: "Gemini New" },
-          "gemini-compatibility-alias": { displayName: "Alias" },
-        },
-      });
+    t.mock.method(require("../src/lib/antigravity-cli"), "discoverModels", async (provider) => {
+      assert.equal(provider.cliHome, "/test/antigravity");
+      return { models: [
+        { id: "gemini-3-flash", name: "Gemini 3 Flash", enabled: true, antigravityIds: ["gemini-3-flash-low"] },
+        { id: "gemini-new", name: "Gemini New", enabled: true, antigravityIds: ["gemini-new-high"] },
+      ] };
     });
     const result = await runtime.controlPlane.invoke("app:refresh-account-models", [{ providerId }], { harness: true });
     assert.deepEqual(result, { ok: true, count: 2 });
     const provider = runtime.store.load().providers.find((item) => item.id === providerId);
-    assert.equal(provider.projectId, "account-project");
     assert.deepEqual(provider.models, [
-      { id: "gemini-3-flash", name: "Gemini 3 Flash", enabled: false },
-      { id: "manually-added", name: "Manually added", enabled: true },
-      { id: "gemini-new", name: "Gemini New", enabled: true },
+      { id: "gemini-3-flash", name: "Gemini 3 Flash", enabled: false, antigravityIds: ["gemini-3-flash-low"] },
+      { id: "gemini-new", name: "Gemini New", enabled: true, antigravityIds: ["gemini-new-high"] },
     ]);
   });
 
