@@ -280,14 +280,6 @@ async function discoverModels(provider, { fetchImpl = fetch, onTokenRefresh } = 
   });
 }
 
-function mergeDiscoveredModels(saved, discovered) {
-  const models = new Map((saved || []).map((model) => [model.id, model]));
-  for (const model of discovered) {
-    models.set(model.id, { ...model, enabled: models.get(model.id)?.enabled !== false });
-  }
-  return [...models.values()];
-}
-
 function listModels(provider) {
   return provider.models || [];
 }
@@ -296,7 +288,6 @@ module.exports = {
   chat,
   listModels,
   discoverModels,
-  mergeDiscoveredModels,
   refreshToken,
   resolveModel,
   normalizeEffort,

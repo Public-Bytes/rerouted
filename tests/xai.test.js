@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { Readable } = require("node:stream");
 const { describe, it } = require("node:test");
+const { mergeDiscoveredModels } = require("../src/lib/providers");
 const xai = require("../src/lib/providers/xai");
 
 function sseResponse(text = "ok") {
@@ -40,7 +41,7 @@ describe("Grok account model discovery", () => {
       { id: "grok-manual", name: "Manual", enabled: true },
     ];
     const { providers: [provider] } = migrate({
-      providers: [{ id: "grok", type: "xai", models: xai.mergeDiscoveredModels(saved, discovered) }],
+      providers: [{ id: "grok", type: "xai", models: mergeDiscoveredModels(saved, discovered) }],
     });
     assert.deepEqual(provider.models.map(({ id, name, enabled }) => ({ id, name, enabled })), [
       { id: "grok-future", name: "Future Grok", enabled: false },

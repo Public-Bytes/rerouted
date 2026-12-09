@@ -1,6 +1,7 @@
 "use strict";
 
 const os = require("node:os");
+const { antigravityMetadata } = require("./providers/antigravity");
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
@@ -185,14 +186,6 @@ function parseAntigravityQuotaBuckets(data) {
     };
   }
   return { models };
-}
-
-function antigravityMetadata() {
-  let platform = 0;
-  if (process.platform === "darwin") platform = os.arch() === "arm64" ? 2 : 1;
-  else if (process.platform === "linux") platform = os.arch() === "arm64" ? 4 : 3;
-  else if (process.platform === "win32") platform = 5;
-  return { ideType: 9, platform, pluginType: 2 };
 }
 
 async function responseJson(res) {

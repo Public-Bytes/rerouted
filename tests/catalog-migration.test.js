@@ -53,7 +53,6 @@ describe("OAuth catalog migration", () => {
   it("cleans every retired OAuth catalog without removing unknown IDs", () => {
     const cases = [
       ["claude", "claude-sonnet-4-6"],
-      ["antigravity", "gemini-3-flash"],
       ["xai", "grok-code-fast-1"],
       ["codex", "gpt-5.3-codex"],
     ];

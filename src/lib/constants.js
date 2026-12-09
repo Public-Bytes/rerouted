@@ -106,10 +106,8 @@ const OAUTH = {
       "https://daily-cloudcode-pa.googleapis.com",
       "https://daily-cloudcode-pa.sandbox.googleapis.com",
     ],
-    models: [
-      { id: "gemini-3-flash-agent", name: "Gemini 3 Flash Agent" },
-      { id: "gemini-pro-agent", name: "Gemini Pro Agent" },
-    ],
+    accountUrl: "https://cloudcode-pa.googleapis.com",
+    models: [],
   },
   xai: {
     id: "xai",
@@ -136,7 +134,6 @@ const RETIRED_OAUTH_MODELS = {
     "claude-opus-4-5-20251101",
     "claude-sonnet-4-5-20250929",
   ],
-  antigravity: ["gemini-3-flash"],
   xai: ["grok-4", "grok-code-fast-1", "grok-3"],
 };
 

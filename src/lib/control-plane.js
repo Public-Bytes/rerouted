@@ -13,8 +13,7 @@ const {
 const { runProviderModelTest, safeErrorBody } = require("./model-test");
 const { testKeyedProvider } = require("./keyed-provider-test");
 const { KEYED_PRESETS, ONBOARDING_STEPS, DEFAULT_PORT, OAUTH } = require("./constants");
-const { listProviderModels, getAdapter } = require("./providers");
-const xai = require("./providers/xai");
+const { listProviderModels, getAdapter, mergeDiscoveredModels } = require("./providers");
 const {
   customConnectionNameError,
   customModelRouteConflict,
@@ -29,6 +28,11 @@ const {
   comboStorageIdConflict,
   comboNameConflict,
 } = require("./combos");
+
+const MODEL_DISCOVERY = new Map([
+  ["xai", async (provider, options) => ({ models: await getAdapter("xai").discoverModels(provider, options) })],
+  ["antigravity", getAdapter("antigravity").discoverModels],
+]);
 
 function createControlPlane({
   store,
@@ -272,9 +276,10 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
       pasteLen: pasteCode ? String(pasteCode).length : 0,
     });
     const account = await completeOAuth(type, { pasteCode });
-    if (account.type === "xai") {
+    const discover = MODEL_DISCOVERY.get(account.type);
+    if (discover) {
       try {
-        account.models = await xai.discoverModels(account);
+        Object.assign(account, await discover(account));
       } catch (error) {
         logger.warn(safeErrorBody(error.message));
       }
@@ -290,12 +295,12 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
             refreshToken: account.refreshToken || prev.refreshToken,
             expiresAt: account.expiresAt,
             accountId: account.accountId || prev.accountId,
-            projectId: account.projectId || prev.projectId,
+            projectId: account.type === "antigravity" ? account.projectId : account.projectId || prev.projectId,
             email: account.email || prev.email,
             profileName: account.profileName || prev.profileName,
             name: prev.name || account.name,
             enabled: true,
-            ...(account.type === "xai" ? { models: xai.mergeDiscoveredModels(prev.models, account.models) } : {}),
+            ...(discover ? { models: mergeDiscoveredModels(prev.models, account.models) } : {}),
           };
           return;
         }
@@ -573,30 +578,34 @@ handle("app:set-all-models-enabled", async (_e, { providerId, enabled }) => {
   return { ok: updated > 0, updated, enabled: !!enabled };
 });
 
-handle("app:refresh-grok-models", async (_e, { providerId }) => {
+handle("app:refresh-account-models", async (_e, { providerId }) => {
   const provider = store.load().providers.find((item) => item.id === providerId);
-  if (provider?.type !== "xai" || provider.enabled === false || !provider.accessToken) {
-    return { ok: false, error: "Connect and enable a Grok account first." };
+  const discover = MODEL_DISCOVERY.get(provider?.type);
+  if (!discover || provider.enabled === false || !provider.accessToken) {
+    return { ok: false, error: "Connect and enable the account first." };
   }
 
   let expectedAccessToken = provider.accessToken;
-  try {
-    const models = await xai.discoverModels(provider, {
-      onTokenRefresh: async (tokens) => {
-        store.update((cfg) => {
-          const current = cfg.providers.find((item) => item.id === providerId);
-          if (current?.accessToken !== expectedAccessToken) throw new Error("Grok account changed. Try again.");
-          Object.assign(current, tokens);
-          expectedAccessToken = tokens.accessToken;
-        });
-      },
-    });
+  function updateCurrent(update) {
     store.update((cfg) => {
       const current = cfg.providers.find((item) => item.id === providerId);
       if (current?.accessToken !== expectedAccessToken || current.enabled === false) {
-        throw new Error("Grok account changed. Try again.");
+        throw new Error("The account changed. Try again.");
       }
-      current.models = xai.mergeDiscoveredModels(current.models, models);
+      update(current);
+    });
+  }
+
+  try {
+    const { models, projectId } = await discover({ ...provider }, {
+      onTokenRefresh: async (tokens) => {
+        updateCurrent((current) => Object.assign(current, tokens));
+        expectedAccessToken = tokens.accessToken;
+      },
+    });
+    updateCurrent((current) => {
+      current.models = mergeDiscoveredModels(current.models, models);
+      if (projectId) current.projectId = projectId;
     });
     return { ok: true, count: models.length };
   } catch (error) {
