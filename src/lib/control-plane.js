@@ -277,9 +277,12 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
     });
     const account = await completeOAuth(type, { pasteCode });
     const discover = MODEL_DISCOVERY.get(account.type);
+    let hiddenModelIds;
     if (discover) {
       try {
-        Object.assign(account, await discover(account));
+        const { hiddenModelIds: hidden, ...details } = await discover(account);
+        hiddenModelIds = hidden;
+        Object.assign(account, details);
       } catch (error) {
         logger.warn(safeErrorBody(error.message));
       }
@@ -300,7 +303,7 @@ handle("app:oauth-complete", async (_e, { type, pasteCode, providerId }) => {
             profileName: account.profileName || prev.profileName,
             name: prev.name || account.name,
             enabled: true,
-            ...(discover ? { models: mergeDiscoveredModels(prev.models, account.models) } : {}),
+            ...(discover ? { models: mergeDiscoveredModels(prev.models, account.models, hiddenModelIds) } : {}),
           };
           return;
         }
@@ -597,17 +600,20 @@ handle("app:refresh-account-models", async (_e, { providerId }) => {
   }
 
   try {
-    const { models, projectId } = await discover({ ...provider }, {
+    const { models, projectId, hiddenModelIds } = await discover({ ...provider }, {
       onTokenRefresh: async (tokens) => {
         updateCurrent((current) => Object.assign(current, tokens));
         expectedAccessToken = tokens.accessToken;
       },
     });
     updateCurrent((current) => {
-      current.models = mergeDiscoveredModels(current.models, models);
+      current.models = mergeDiscoveredModels(current.models, models, hiddenModelIds);
       if (projectId) current.projectId = projectId;
     });
-    return { ok: true, count: models.length };
+    const notice = provider.type === "antigravity" && !models.length
+      ? "Google returned no selectable Gemini models for this connection."
+      : null;
+    return { ok: true, count: models.length, ...(notice ? { notice } : {}) };
   } catch (error) {
     return { ok: false, error: safeErrorBody(error.message) };
   }

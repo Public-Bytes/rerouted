@@ -9,6 +9,13 @@ Release tags use the form `vX.Y.Z` and match `package.json`. GitHub Releases car
 
 ## [Unreleased]
 
+## [0.5.20] - 2026-12-09
+
+### Fixed
+
+- Antigravity refresh uses Google's account model picker. It leaves internal entries, image generators, and compatibility aliases out of the Gemini list.
+- Removed the Sonar entry added by 0.5.19. The refresh result now explains when Google returns no selectable Gemini models.
+
 ## [0.5.19] - 2026-12-09
 
 ### Fixed

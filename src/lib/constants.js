@@ -137,6 +137,9 @@ const RETIRED_OAUTH_MODELS = {
   xai: ["grok-4", "grok-code-fast-1", "grok-3"],
 };
 
+// Remove the metadata-only model exposed by the 0.5.19 Antigravity catalog.
+const ANTIGRAVITY_HIDDEN_MODEL_IDS = new Set(["gemini-4-hydrogen-sonar"]);
+
 // Keep persisted configurations and routes compatible with the old catalog ID.
 const OAUTH_MODEL_RENAMES = {
   chatgpt: { "gpt-5.6-sol-high": "gpt-5.6-sol" },
@@ -160,6 +163,7 @@ module.exports = {
   KEYED_PRESETS,
   OAUTH,
   RETIRED_OAUTH_MODELS,
+  ANTIGRAVITY_HIDDEN_MODEL_IDS,
   OAUTH_MODEL_RENAMES,
   ONBOARDING_STEPS,
 };
